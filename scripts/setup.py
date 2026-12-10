@@ -16,6 +16,18 @@ def createDirStructure(base_path):
 
     print(f"Drive directory structure created")
 
+
+def downloadModel(model_name, base_path):
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(
+        repo_id=model_name,
+        local_dir=base_path / "cache" / "huggingface" / model_name[model_name.rfind("/") + 1 :]
+    )
+
+    print(f"Model {model_name} downloaded to {base_path / 'cache' / 'huggingface' / model_name[model_name.rfind('/') + 1 :]}")
+    
+
 def main():
     pass
 
