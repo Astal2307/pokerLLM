@@ -26,9 +26,14 @@ class Runner:
             agent.player_id = player_id
 
     def play_hand(self):
+        for agent in self.agents:
+            agent.infos = []
+
         trajectories, payoffs = self.env.run(is_training=False)
 
-        return trajectories, payoffs
+        infos = [agent.infos.copy() for agent in self.agents]
+
+        return trajectories, payoffs, infos
 
     def run(self, num_hands):
         results = {f"{agent.name}": {
@@ -39,8 +44,15 @@ class Runner:
             "mean_payoff": 0,
         } for agent in self.agents}
 
-        for _ in range(num_hands):
-            _, payoffs = self.play_hand()
+        history = []
+
+        for hand_id in range(num_hands):
+            trajectories, payoffs, infos = self.play_hand()
+            history.append({
+                "hand_id": hand_id,
+                "payoffs": payoffs.tolist(),
+                "infos": infos,
+            })
             for agent, payoff in zip(self.agents, payoffs):
                 stats = results[agent.name]
 
@@ -56,7 +68,7 @@ class Runner:
         for stats in results.values():
             stats["mean_payoff"] = stats["total_payoff"] / num_hands
 
-        return results
+        return results, history
 
 
 if __name__ == "__main__":

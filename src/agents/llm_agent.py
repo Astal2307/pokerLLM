@@ -17,6 +17,8 @@ class LLMAgent(Agent):
         self.invalid_responses = 0
         self.fallback_count = 0
 
+        self.infos = []
+
     def build_prompt(self, state):
         template = self.config.make_prompt()
         streets = {
@@ -107,5 +109,7 @@ class LLMAgent(Agent):
             "fallback_used": fallback_used,
             "probs": {}
         }
+
+        self.infos.append(info)
 
         return action, info

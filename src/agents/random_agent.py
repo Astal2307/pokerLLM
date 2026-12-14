@@ -10,6 +10,8 @@ class RandomAgent(Agent):
         self.use_raw = False
         self.name = name
 
+        self.infos = []
+
     def step(self, state):
         step = np.random.choice(list(state["legal_actions"].keys()))
         return step
@@ -22,5 +24,7 @@ class RandomAgent(Agent):
 
         info = {}
         info["probs"] = {state["raw_legal_actions"][i]: probs[list(state["legal_actions"].keys())[i]] for i in range(len(state["raw_legal_actions"]))}
+
+        self.infos.append(info)
 
         return self.step(state), info
