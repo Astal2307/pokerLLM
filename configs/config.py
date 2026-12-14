@@ -1,3 +1,26 @@
 class Config:
     def __init__(self):
         self.model_name = "Qwen/Qwen3-4B"
+
+    def make_prompt(self):
+        prompt_template = """
+        You are playing a fixed-limit Texas Hold'em.
+
+        Your hand: {hand}
+        Public cards: {public_cards}
+        Pot: {pot}
+        Your contribution: {contribution}
+        All contribution: {all_contribution}
+        Street: {street}
+        Amount to call: {amount_to_call}
+
+        Action history (your id is {player_id}):
+        {action_history}
+
+        Legal actions: {legal_actions}
+
+        Choose exactly one legal action.
+        Do not provide any explanation.
+        """
+
+        return prompt_template
