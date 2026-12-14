@@ -1,5 +1,7 @@
 from pprint import pprint
 
+from tqdm.auto import tqdm
+
 import rlcard
 
 import numpy as np
@@ -35,7 +37,7 @@ class Runner:
 
         return trajectories, payoffs, infos
 
-    def run(self, num_hands):
+    def run(self, num_hands, pbar=False):
         results = {f"{agent.name}": {
             "total_wins": 0,
             "total_losses": 0,
@@ -45,7 +47,8 @@ class Runner:
         } for agent in self.agents}
 
         history = []
-
+        if pbar:
+            progress = tqdm(total=num_hands, desc="Playing")
         for hand_id in range(num_hands):
             trajectories, payoffs, infos = self.play_hand()
             history.append({
@@ -64,6 +67,8 @@ class Runner:
                     stats["total_losses"] += 1
                 else:
                     stats["total_draws"] += 1
+            if pbar:
+                progress.update(1)
 
         for stats in results.values():
             stats["mean_payoff"] = stats["total_payoff"] / num_hands
