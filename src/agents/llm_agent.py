@@ -1,6 +1,7 @@
 from .base import Agent
 import numpy as np
 import torch
+from collections import Counter
 
 
 class LLMAgent(Agent):
@@ -41,7 +42,7 @@ class LLMAgent(Agent):
             amount_to_call=max(state["raw_obs"]["all_chips"]) - state["raw_obs"]["my_chips"]
         )
 
-    def generate(self, prompt):
+    def generate(self, prompt, state):
         messages = [{"role": "user", "content": prompt}]
         text = self.tokenizer.apply_chat_template(
             messages,
@@ -59,17 +60,23 @@ class LLMAgent(Agent):
         with torch.no_grad():
             outputs = self.model(**model_inputs)
 
+        illegal_actions = [i for i in range(4) if i not in list(state["legal_actions"].keys())]
+        all_actions = ["Call", "Raise", "Fold", "Check"]
+
         logits = outputs.logits[0, -1, :]
         action_logits = logits[[6659, 18704, 19961, 2028]]
+        action_logits[illegal_actions] = -torch.inf
+        probs = torch.softmax(action_logits.float(), dim=-1)
 
-        probs_in_actions = torch.softmax(action_logits, dim=-1)
-        probs_in_all = torch.softmax(logits, dim=-1)[[6659, 18704, 19961, 2028]]
+        dist = torch.distributions.Categorical(logits=action_logits.float())
 
-        actions = ["Call", "Raise", "Fold", "Check"]
-        for i in range(len(actions)):
-            print(f"{actions[i]}: {probs_in_actions[i]} (in actions); {probs_in_all[i]} (in all)")
+        actions_10k = dist.sample((10000,))
+        c = Counter(actions_10k)
 
-        print(f"Sum of actions in all tokens: {sum(probs_in_all)}\n")
+        for i in range(len(all_actions)):
+            print(f"{all_actions[i]}: prob {probs[i]}; empirical {c[i] / 10000}; diff {probs[i] - c[i] / 10000}")
+
+        print("\n")
 
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
@@ -101,7 +108,7 @@ class LLMAgent(Agent):
         self.total_requests += 1
 
         prompt = self.build_prompt(state)
-        thinking_content, content = self.generate(prompt)
+        thinking_content, content = self.generate(prompt, state)
         action = self.parse_action(content, state)
 
         fallback_used = False
@@ -110,7 +117,7 @@ class LLMAgent(Agent):
             self.total_requests += 1
             self.invalid_responses += 1
 
-            thinking_content, content = self.generate(prompt + "\nPlease choose a legal action from the list above.")
+            thinking_content, content = self.generate(prompt + "\nPlease choose a legal action from the list above.", state)
             action = self.parse_action(content, state)
         
         if action is None:
