@@ -59,8 +59,17 @@ class LLMAgent(Agent):
         with torch.no_grad():
             outputs = self.model(**model_inputs)
 
-        print(model_inputs.input_ids.shape)
-        print(outputs.logits.shape)
+        logits = outputs.logits[0, -1, :]
+        action_logits = logits[[6659, 18704, 19961, 2028]]
+
+        probs_in_actions = torch.softmax(action_logits, dim=-1)
+        probs_in_all = torch.softmax(logits, dim=-1)[[6659, 18704, 19961, 2028]]
+
+        actions = ["Call", "Raise", "Fold", "Check"]
+        for i in range(len(actions)):
+            print(f"{actions[i]}: {probs_in_actions[i]} (in actions); {probs_in_all[i]} (in all)")
+
+        print(f"Sum of actions in all tokens: {sum(probs_in_all)}")
 
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
