@@ -69,7 +69,7 @@ class LLMAgent(Agent):
         for i in range(len(actions)):
             print(f"{actions[i]}: {probs_in_actions[i]} (in actions); {probs_in_all[i]} (in all)")
 
-        print(f"Sum of actions in all tokens: {sum(probs_in_all)}")
+        print(f"Sum of actions in all tokens: {sum(probs_in_all)}\n")
 
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
