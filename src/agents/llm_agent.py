@@ -1,5 +1,6 @@
 from .base import Agent
 import numpy as np
+import torch
 
 
 class LLMAgent(Agent):
@@ -54,6 +55,13 @@ class LLMAgent(Agent):
             **model_inputs,
             max_new_tokens=16
         )
+
+        with torch.no_grad():
+            outputs = self.model(**model_inputs)
+
+        print(model_inputs.input_ids.shape)
+        print(outputs.logits.shape)
+
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
         try:
