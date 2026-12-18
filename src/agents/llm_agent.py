@@ -70,14 +70,6 @@ class LLMAgent(Agent):
 
         dist = torch.distributions.Categorical(logits=action_logits.float())
 
-        actions_10k = dist.sample((10000,)).tolist()
-        c = Counter(actions_10k)
-
-        for i in range(len(all_actions)):
-            print(f"{all_actions[i]}: prob {probs[i]}; empirical {c[i] / 10000}; diff {probs[i] - c[i] / 10000}")
-
-        print("\n")
-
         output_ids = generated_ids[0][len(model_inputs.input_ids[0]):].tolist() 
 
         try:
