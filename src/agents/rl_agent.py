@@ -10,7 +10,7 @@ class RLAgent(LLMAgent):
         self.vaild_action_tokens = [tokenizer.encode(
             action,
             add_special_tokens=False,
-        ).squeeze(0) for action in all_actions]
+        )[0] for action in all_actions]
 
     def get_distribution(self, state):
         prompt = self.build_prompt(state)
@@ -28,7 +28,7 @@ class RLAgent(LLMAgent):
         #with torch.no_grad():
         outputs = self.model(**model_inputs)
 
-        illegal_actions = [i for i in range(len(self.num_actions)) if i not in list(state["legal_actions"].keys())]
+        illegal_actions = [i for i in range(self.num_actions) if i not in list(state["legal_actions"].keys())]
         # all_actions = ["Call", "Raise", "Fold", "Check"]
 
         logits = outputs.logits[0, -1, :]
