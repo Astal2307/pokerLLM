@@ -7,13 +7,13 @@ class RLAgent(LLMAgent):
         super().__init__(num_actions, name, model, tokenizer, config)
 
         all_actions = ["call", "raise", "fold", "check"]
-        self.vaild_action_tokens = [tokenizer.encode(
+        self.valid_action_tokens = [tokenizer.encode(
             action,
             add_special_tokens=False,
         )[0] for action in all_actions]
 
-    def get_distribution(self, state):
-        prompt = self.build_prompt(state)
+
+    def get_distribution_from_prompt(self, prompt, legal_actions):
         messages = [{"role": "user", "content": prompt}]
         
         text = self.tokenizer.apply_chat_template(
@@ -24,18 +24,25 @@ class RLAgent(LLMAgent):
         )
         
         model_inputs = self.tokenizer([text], return_tensors="pt").to(self.model.device)
-
+        
         #with torch.no_grad():
         outputs = self.model(**model_inputs)
-
-        illegal_actions = [i for i in range(self.num_actions) if i not in list(state["legal_actions"].keys())]
+        
+        illegal_actions = [i for i in range(self.num_actions) if i not in legal_actions]
         # all_actions = ["Call", "Raise", "Fold", "Check"]
-
+        
         logits = outputs.logits[0, -1, :]
-        action_logits = logits[self.vaild_action_tokens]
+        action_logits = logits[self.valid_action_tokens]
         action_logits[illegal_actions] = -torch.inf
-
+        
         dist = torch.distributions.Categorical(logits=action_logits.float())
+        
+        return dist
+
+    def get_distribution(self, state):
+        prompt = self.build_prompt(state)
+
+        dist = self.get_distribution_from_prompt(prompt, list(state["legal_actions"].keys()))
 
         return dist
 
@@ -54,8 +61,8 @@ class RLAgent(LLMAgent):
             "prompt": self.build_prompt(state),
             "legal_actions": list(state["legal_actions"]),
             "action": action.item(),
-            "log_prob": log_prob,
-            "entropy": entropy
+            "log_prob": log_prob.item(),
+            "entropy": entropy.item()
         }
 
         self.infos.append(info)
