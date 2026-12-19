@@ -60,10 +60,11 @@ class Trainer:
 
         advantages = self.compute_advantages(trajectories)
 
-        mean_reward = 0.0 ##
+        mean_reward = sum(
+            hand["reward"] for hand in trajectories
+        ) / len(trajectories)
         action_to_look = trajectories[0]["steps"][0]["action"]
         prob_action_to_look = None
-        step_to_look = None
 
         for hand_idx in range(len(trajectories)):
             hand = trajectories[hand_idx]
@@ -82,10 +83,8 @@ class Trainer:
                 loss = (-advantages[hand_idx] * log_prob - self.config.entropy_coeff * entropy) / len(trajectories)
                 loss.backward()
 
-                mean_reward += hand["reward"] / len(trajectories) ##
                 if not prob_action_to_look:
                     prob_action_to_look = torch.exp(log_prob).item()
-                    step_to_look = step
 
         grad_norm = torch.nn.utils.clip_grad_norm_(
             self.trainable_params,
@@ -97,8 +96,6 @@ class Trainer:
         print(f"Prob of action {action_to_look} before train_step: {prob_action_to_look}")
 
         self.optimizer.step()
-
-        return step_to_look
 
     def train(self, num_iterations):
         pass

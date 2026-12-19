@@ -2,9 +2,9 @@ class Config:
     def __init__(self):
         self.model_name = "Qwen/Qwen3-4B"
 
-        self.learning_rate = 1e-5
+        self.learning_rate = 1e-6
         self.hands_per_iteration = 32
-        self.entropy_coeff = 0.0
+        self.entropy_coeff = 0.01
         self.max_grad_norm = 1.0
         self.num_iterations = 100
 
