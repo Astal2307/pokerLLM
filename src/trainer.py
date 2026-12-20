@@ -137,6 +137,8 @@ class Trainer:
         old_probs = ref_probs.clone()
 
         for epoch in range(1, num_iterations + 1):
+            torch.cuda.reset_peak_memory_stats()
+
             train_states = self.collect_trajectories(self.config.hands_per_iteration)
             if not train_states:
                 continue
@@ -158,5 +160,7 @@ class Trainer:
             print("Probs change:")
             for i in range(4):
                 print(f"{all_actions[i]}: {old_probs_mean[i]} -> {new_probs_mean[i]} (diff {new_probs_mean[i] - old_probs_mean[i]})")
-
+            print(f"VRAM allocated: {torch.cuda.memory_allocated() / 1024**3:.2f} GiB")
+            print(f"VRAM peak: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB")
+            print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
             print("\n")
