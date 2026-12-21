@@ -12,7 +12,7 @@ class RLAgent(LLMAgent):
             add_special_tokens=False,
         )[0] for action in self.all_actions]
 
-        self.tokenizer.padding_side = "left"
+        self.tokenizer.padding_side = "right"
 
     def get_distribution_from_prompt(self, prompt, legal_actions):
         messages = [{"role": "user", "content": prompt}]
@@ -58,22 +58,16 @@ class RLAgent(LLMAgent):
         )
 
         model_inputs = self.tokenizer(texts, padding=True, return_tensors="pt").to(self.model.device)
-        model_inputs = self.tokenizer(
-            [texts[1]],
-            padding="max_length",
-            max_length=119,
-            return_tensors="pt"
-        ).to(self.model.device)
         
-        position_ids = model_inputs.attention_mask.cumsum(dim=1) - 1
-        position_ids = position_ids.clamp(min=0)
-        model_inputs["position_ids"] = position_ids
-
         outputs = self.model(**model_inputs)
 
         illegal_mask = torch.tensor([[j not in legal_actions[i] for j in range(len(self.all_actions))] for i in range(len(legal_actions))]).to(self.model.device)
 
-        logits = outputs.logits[:, -1, :]
+        last_idx = model_inputs.attention_mask.sum(dim=1) - 1
+        batch_idx = torch.arange(len(prompts), device=self.model.device)
+
+        logits = outputs.logits[batch_idx, last_idx, :]
+        
         action_logits = logits[:, self.valid_action_tokens]
 
         action_logits = torch.masked_fill(action_logits, illegal_mask, -torch.inf)
