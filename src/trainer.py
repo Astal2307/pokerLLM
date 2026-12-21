@@ -150,7 +150,7 @@ class Trainer:
             legal_actions = [step["legal_actions"] for step in step_batch]
 
             dist = self.agent.get_distribution_from_prompt_batch(prompts, legal_actions)
-            probs.append(dist.prob)
+            probs.append(dist.probs)
 
         return torch.cat(probs, dim=0)
 
