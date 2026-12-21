@@ -6,15 +6,15 @@ class RLAgent(LLMAgent):
     def __init__(self, num_actions, name, model, tokenizer, config):
         super().__init__(num_actions, name, model, tokenizer, config)
 
-        all_actions = ["call", "raise", "fold", "check"]
+        self.all_actions = ["call", "raise", "fold", "check"]
         self.valid_action_tokens = [tokenizer.encode(
             action,
             add_special_tokens=False,
-        )[0] for action in all_actions]
+        )[0] for action in self.all_actions]
 
         self.tokenizer.padding_side = "left"
 
-    def get_distribution_from_prompts(self, prompt, legal_actions):
+    def get_distribution_from_prompt(self, prompt, legal_actions):
         messages = [{"role": "user", "content": prompt}]
         
         text = self.tokenizer.apply_chat_template(
