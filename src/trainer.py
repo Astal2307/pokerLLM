@@ -1,6 +1,7 @@
 from .runner import Runner
 import torch
 from torch.distributions import Categorical, kl_divergence
+from math import ceil
 
 
 class Trainer:
@@ -21,6 +22,8 @@ class Trainer:
             lr=config.learning_rate,
             weight_decay=0.0
         )
+
+        self.batch_size = self.config.batch_size
 
     def collect_trajectories(self, num_hands):
         self.agent.model.eval()
@@ -64,35 +67,43 @@ class Trainer:
         mean_reward = sum(
             hand["reward"] for hand in trajectories
         ) / len(trajectories)
-        action_to_look = trajectories[0]["steps"][0]["action"]
-        prob_action_to_look = None
 
         total_loss = 0.0
         total_entropy = 0.0
         total_steps = sum(len(traj["steps"]) for traj in trajectories)
 
-        for hand_idx in range(len(trajectories)):
-            hand = trajectories[hand_idx]
-            for step in hand["steps"]:
-                dist = self.agent.get_distribution_from_prompt(step["prompt"], step["legal_actions"])
-                
-                action = torch.tensor(
-                    step["action"],
-                    dtype=torch.long,
-                    device=dist.logits.device
-                )
+        steps = []
+        steps_idx = []
+        for traj_idx in range(len(trajectories)):
+            traj = trajectories[traj_idx]
+            for step in traj["steps"]:
+                steps.append(step)
+                steps_idx.append(traj_idx)
 
-                log_prob = dist.log_prob(action)
-                entropy = dist.entropy()
+        for i in range(0, total_steps, self.batch_size):
+            step_batch = steps[i:i + self.batch_size]
+            batch_idx = steps_idx[i:i + self.batch_size]
+            batch_advantages = advantages[batch_idx]
+            
+            prompts = [step["prompt"] for step in step_batch]
+            legal_actions = [step["legal_actions"] for step in step_batch]
+            actions = torch.tensor([step["action"] for step in step_batch], dtype=torch.long, device=self.agent.model.device)
 
-                loss = (-advantages[hand_idx] * log_prob - self.config.entropy_coeff * entropy) / len(trajectories)
-                loss.backward()
+            dist = self.agent.get_distribution_from_prompt_batch(prompts, legal_actions)
 
-                total_loss += loss.item()
-                total_entropy += entropy.item()
+            log_probs = dist.log_prob(actions)
+            entropy = dist.entropy()
 
-                if not prob_action_to_look:
-                    prob_action_to_look = torch.exp(log_prob).item()
+            losses = (
+                -batch_advantages * log_probs
+                - self.config.entropy_coeff * entropy
+            )
+
+            loss = losses.sum() / len(trajectories)
+            loss.backward()
+
+            total_loss += loss.item()
+            total_entropy += entropy.sum().item()
 
         grad_norm = torch.nn.utils.clip_grad_norm_(
             self.trainable_params,
@@ -121,6 +132,29 @@ class Trainer:
 
         return torch.stack(probs)
 
+    @torch.no_grad()
+    def evaluate_policy_batch(self, trajectories):
+        self.agent.model.eval()
+
+        steps = []
+        for traj_idx in range(len(trajectories)):
+            traj = trajectories[traj_idx]
+            for step in traj["steps"]:
+                steps.append(step)
+
+        probs = []
+
+        for i in range(0, len(steps), self.batch_size):
+            step_batch = steps[i:i + self.batch_size]
+            prompts = [step["prompt"] for step in step_batch]
+            legal_actions = [step["legal_actions"] for step in step_batch]
+
+            dist = self.agent.get_distribution_from_prompt_batch(prompts, legal_actions)
+            probs.append(dist.prob)
+
+        return torch.cat(probs, dim=0)
+
+
     def compute_kl(self, ref_probs, old_probs, new_probs):
         ref_dist = Categorical(probs=ref_probs)
         old_dist = Categorical(probs=old_probs)
@@ -133,7 +167,7 @@ class Trainer:
 
     def train(self, num_iterations):
         test_states = self.collect_trajectories(32)
-        ref_probs = self.evaluate_policy(test_states)
+        ref_probs = self.evaluate_policy_batch(test_states)
         old_probs = ref_probs.clone()
 
         for epoch in range(1, num_iterations + 1):
@@ -143,7 +177,7 @@ class Trainer:
             if not train_states:
                 continue
             loss, mean_reward, grad_norm, mean_entropy = self.train_step(train_states)
-            new_probs = self.evaluate_policy(test_states)
+            new_probs = self.evaluate_policy_batch(test_states)
 
             old_probs_mean = old_probs.mean(dim=0)
 

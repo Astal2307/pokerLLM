@@ -47,6 +47,14 @@ class RLAgent(LLMAgent):
 
         return dist
 
+    def get_distribution_batch(self, states):
+        prompts = [self.build_prompt(state) for state in states]
+        legal_actions = [list(state["legal_actions"].keys()) for state in states]
+
+        dist = self.get_distribution_from_prompt_batch(prompts, legal_actions)
+
+        return dist
+
     def get_distribution_from_prompt_batch(self, prompts, legal_actions):
         messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
 
@@ -67,7 +75,7 @@ class RLAgent(LLMAgent):
         batch_idx = torch.arange(len(prompts), device=self.model.device)
 
         logits = outputs.logits[batch_idx, last_idx, :]
-        
+
         action_logits = logits[:, self.valid_action_tokens]
 
         action_logits = torch.masked_fill(action_logits, illegal_mask, -torch.inf)
