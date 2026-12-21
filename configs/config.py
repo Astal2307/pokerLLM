@@ -7,7 +7,7 @@ class Config:
         self.entropy_coeff = 0.01
         self.max_grad_norm = 1.0
         self.num_iterations = 100
-        self.batch_size = 4
+        self.batch_size = 32
 
     def make_prompt(self):
         prompt_template = """
