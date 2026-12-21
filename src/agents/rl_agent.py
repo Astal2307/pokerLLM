@@ -12,8 +12,9 @@ class RLAgent(LLMAgent):
             add_special_tokens=False,
         )[0] for action in all_actions]
 
+        self.tokenizer.padding_side = "left"
 
-    def get_distribution_from_prompt(self, prompt, legal_actions):
+    def get_distribution_from_prompts(self, prompt, legal_actions):
         messages = [{"role": "user", "content": prompt}]
         
         text = self.tokenizer.apply_chat_template(
@@ -43,6 +44,31 @@ class RLAgent(LLMAgent):
         prompt = self.build_prompt(state)
 
         dist = self.get_distribution_from_prompt(prompt, list(state["legal_actions"].keys()))
+
+        return dist
+
+    def get_distribution_from_prompt_batch(self, prompts, legal_actions):
+        messages = [[{"role": "user", "content": prompt}] for prompt in prompts]
+
+        texts = self.tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False
+        )
+
+        model_inputs = self.tokenizer(texts, padding=True, return_tensors="pt").to(self.model.device)
+
+        outputs = self.model(**model_inputs)
+
+        illegal_mask = torch.tensor([[j not in legal_actions[i] for j in range(len(self.all_actions))] for i in range(len(legal_actions))]).to(self.model.device)
+
+        logits = outputs.logits[:, -1, :]
+        action_logits = logits[:, self.valid_action_tokens]
+
+        action_logits = torch.masked_fill(action_logits, illegal_mask, -torch.inf)
+
+        dist = torch.distributions.Categorical(logits=action_logits.float())
 
         return dist
 
