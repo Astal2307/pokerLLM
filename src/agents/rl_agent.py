@@ -58,6 +58,10 @@ class RLAgent(LLMAgent):
         )
 
         model_inputs = self.tokenizer(texts, padding=True, return_tensors="pt").to(self.model.device)
+        
+        position_ids = model_inputs.attention_mask.cumsum(dim=1) - 1
+        position_ids = position_ids.clamp(min=0)
+        model_inputs["position_ids"] = position_ids
 
         outputs = self.model(**model_inputs)
 
