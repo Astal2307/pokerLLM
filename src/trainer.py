@@ -2,6 +2,7 @@ from .runner import Runner
 import torch
 from torch.distributions import Categorical, kl_divergence
 from math import ceil
+import time
 
 
 class Trainer:
@@ -118,7 +119,7 @@ class Trainer:
 
         mean_entropy = total_entropy / total_steps
 
-        return total_loss, mean_reward, grad_norm, mean_entropy
+        return total_loss, mean_reward, grad_norm, mean_entropy, total_steps
 
     @torch.no_grad()
     def evaluate_policy(self, test_states):
@@ -173,28 +174,56 @@ class Trainer:
         for epoch in range(1, num_iterations + 1):
             torch.cuda.reset_peak_memory_stats()
 
+            torch.cuda.synchronize()
+            start = time.perf_counter()
+
             train_states = self.collect_trajectories(self.config.hands_per_iteration)
+
+            torch.cuda.synchronize()
+            collect_time = time.perf_counter() - start
+            
             if not train_states:
                 continue
-            loss, mean_reward, grad_norm, mean_entropy = self.train_step(train_states)
+
+            torch.cuda.synchronize()
+            start = time.perf_counter()
+
+            loss, mean_reward, grad_norm, mean_entropy, total_steps = self.train_step(train_states)
+
+            torch.cuda.synchronize()
+            train_time = time.perf_counter() - start
+
+            torch.cuda.synchronize()
+            start = time.perf_counter()
+
             new_probs = self.evaluate_policy_batch(test_states)
 
+            torch.cuda.synchronize()
+            eval_time = time.perf_counter() - start
+            
             old_probs_mean = old_probs.mean(dim=0)
-
+            
             ref_kl, step_kl = self.compute_kl(ref_probs, old_probs, new_probs)
+            
             old_probs = new_probs.clone()
 
             new_probs_mean = new_probs.mean(dim=0)
             all_actions = ["Call", "Raise", "Fold", "Check"]
 
             print(f"EPOCH {epoch}: Mean reward {mean_reward}; Loss {loss}")
-            print(f"Grad norm {grad_norm}; Mean entropy {mean_entropy}")
-            print(f"Ref KL: mean {ref_kl.mean()}; max {ref_kl.max()}")
-            print(f"Step KL: mean {step_kl.mean()}; max {step_kl.max()}")
-            print("Probs change:")
-            for i in range(4):
-                print(f"{all_actions[i]}: {old_probs_mean[i]} -> {new_probs_mean[i]} (diff {new_probs_mean[i] - old_probs_mean[i]})")
-            print(f"VRAM allocated: {torch.cuda.memory_allocated() / 1024**3:.2f} GiB")
-            print(f"VRAM peak: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB")
+            #print(f"Grad norm {grad_norm}; Mean entropy {mean_entropy}")
+            #print(f"Ref KL: mean {ref_kl.mean()}; max {ref_kl.max()}")
+            #print(f"Step KL: mean {step_kl.mean()}; max {step_kl.max()}")
+            #print("Probs change:")
+            #for i in range(4):
+            #    print(f"{all_actions[i]}: {old_probs_mean[i]} -> {new_probs_mean[i]} (diff {new_probs_mean[i] - old_probs_mean[i]})")
+            #print(f"VRAM allocated: {torch.cuda.memory_allocated() / 1024**3:.2f} GiB")
+            #print(f"VRAM peak: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB")
+            print(f"Steps: {total_steps}")
+            print(f"Hands: {self.config.hands_per_iteration}\n")
+            print(f"Collect: {collect_time:.1f}s")
+            print(f"Train: {train_time:.1f}s")
+            print(f"Eval: {eval_time:.1f}s")
+            print(f"Total: {collect_time + train_time + eval_time:.1f}s")
             print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
-            print("\n")
+            print("\n\n")
