@@ -193,22 +193,22 @@ class Trainer:
             torch.cuda.synchronize()
             train_time = time.perf_counter() - start
 
-            torch.cuda.synchronize()
-            start = time.perf_counter()
+            #torch.cuda.synchronize()
+            #start = time.perf_counter()
 
-            new_probs = self.evaluate_policy_batch(test_states)
+            #new_probs = self.evaluate_policy_batch(test_states)
 
-            torch.cuda.synchronize()
-            eval_time = time.perf_counter() - start
+            #torch.cuda.synchronize()
+            #eval_time = time.perf_counter() - start
             
-            old_probs_mean = old_probs.mean(dim=0)
+            #old_probs_mean = old_probs.mean(dim=0)
             
-            ref_kl, step_kl = self.compute_kl(ref_probs, old_probs, new_probs)
+            #ref_kl, step_kl = self.compute_kl(ref_probs, old_probs, new_probs)
             
-            old_probs = new_probs.clone()
+            #old_probs = new_probs.clone()
 
-            new_probs_mean = new_probs.mean(dim=0)
-            all_actions = ["Call", "Raise", "Fold", "Check"]
+            #new_probs_mean = new_probs.mean(dim=0)
+            #all_actions = ["Call", "Raise", "Fold", "Check"]
 
             print(f"EPOCH {epoch}: Mean reward {mean_reward}; Loss {loss}")
             #print(f"Grad norm {grad_norm}; Mean entropy {mean_entropy}")
@@ -223,7 +223,7 @@ class Trainer:
             print(f"Hands: {self.config.hands_per_iteration}\n")
             print(f"Collect: {collect_time:.1f}s")
             print(f"Train: {train_time:.1f}s")
-            print(f"Eval: {eval_time:.1f}s")
-            print(f"Total: {collect_time + train_time + eval_time:.1f}s")
+            #print(f"Eval: {eval_time:.1f}s")
+            print(f"Total: {collect_time + train_time:.1f}s")
             print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
             print("\n\n")
