@@ -211,7 +211,7 @@ class Trainer:
             #all_actions = ["Call", "Raise", "Fold", "Check"]
 
             print(f"EPOCH {epoch}: Mean reward {mean_reward}; Loss {loss}")
-            #print(f"Grad norm {grad_norm}; Mean entropy {mean_entropy}")
+            print(f"Grad norm {grad_norm}; Mean entropy {mean_entropy}")
             #print(f"Ref KL: mean {ref_kl.mean()}; max {ref_kl.max()}")
             #print(f"Step KL: mean {step_kl.mean()}; max {step_kl.max()}")
             #print("Probs change:")
@@ -223,6 +223,7 @@ class Trainer:
             print(f"Hands: {self.config.hands_per_iteration}\n")
             print(f"Collect: {collect_time:.1f}s")
             print(f"Train: {train_time:.1f}s")
+            print(f"Train per step: {train_time / total_steps:.3f}s")
             #print(f"Eval: {eval_time:.1f}s")
             print(f"Total: {collect_time + train_time:.1f}s")
             print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
