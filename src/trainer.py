@@ -3,6 +3,8 @@ import torch
 from torch.distributions import Categorical, kl_divergence
 from math import ceil
 import time
+import trackio
+from pathlib import Path
 
 
 class Trainer:
@@ -25,6 +27,8 @@ class Trainer:
         )
 
         self.batch_size = self.config.batch_size
+
+        self.start_epoch = 0
 
     def collect_trajectories(self, num_hands):
         self.agent.model.eval()
@@ -168,10 +172,11 @@ class Trainer:
 
     def train(self, num_iterations):
         test_states = self.collect_trajectories(32)
+        self.test_states = test_states
         ref_probs = self.evaluate_policy_batch(test_states)
         old_probs = ref_probs.clone()
 
-        for epoch in range(1, num_iterations + 1):
+        for epoch in range(self.start_epoch + 1, num_iterations + 1):
             torch.cuda.reset_peak_memory_stats()
 
             torch.cuda.synchronize()
@@ -219,12 +224,59 @@ class Trainer:
             #    print(f"{all_actions[i]}: {old_probs_mean[i]} -> {new_probs_mean[i]} (diff {new_probs_mean[i] - old_probs_mean[i]})")
             #print(f"VRAM allocated: {torch.cuda.memory_allocated() / 1024**3:.2f} GiB")
             #print(f"VRAM peak: {torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB")
-            print(f"Steps: {total_steps}")
-            print(f"Hands: {self.config.hands_per_iteration}\n")
-            print(f"Collect: {collect_time:.1f}s")
-            print(f"Train: {train_time:.1f}s")
-            print(f"Train per step: {train_time / total_steps:.3f}s")
+            #print(f"Steps: {total_steps}")
+            #print(f"Hands: {self.config.hands_per_iteration}\n")
+            #print(f"Collect: {collect_time:.1f}s")
+            #print(f"Train: {train_time:.1f}s")
+            #print(f"Train per step: {train_time / total_steps:.3f}s")
             #print(f"Eval: {eval_time:.1f}s")
-            print(f"Total: {collect_time + train_time:.1f}s")
+            #rint(f"Total: {collect_time + train_time:.1f}s")
             print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
             print("\n\n")
+
+            trackio.log({
+                "train/loss": loss,
+                "train/mean_reward": mean_reward,
+                "train/mean_entropy": mean_entropy,
+                "train/grad_norm": grad_norm.item(),
+
+                "performance/VRAM_peak": torch.cuda.max_memory_allocated() / 1024**3,
+                "performance/collect_time": collect_time,
+                "performance/train_time": train_time,
+                "performance/train_per_step": train_time / total_steps,
+            }, step=epoch)
+
+            if epoch % self.config.save_every == 0 or epoch == num_iterations:
+                self.save_checkpoint(epoch)
+
+    def save_checkpoint(self, epoch):
+        save_dir = (
+            Path(self.config.checkpoint_dir)
+            / self.config.run_name
+            / f"checkpoint-{epoch}"
+        )
+        save_dir.mkdir(parents=True, exist_ok=True)
+        
+        self.agent.model.save_pretrained(save_dir / "adapter")
+        torch.save({
+            "epoch": epoch,
+            "optimizer": self.optimizer.state_dict(),
+            "config": vars(self.config)
+        }, save_dir / "trainer_state.pt")
+
+        torch.save({
+            "test_states": self.test_states,
+            "test_probs": self.evaluate_policy_batch(self.test_states)
+        }, save_dir / "test_states_probs.pt")
+
+        print(f"Saved checkpoint-{epoch}!")
+
+    def load_checkpoint(self, checkpoint_path):
+        checkpoint = torch.load(
+            checkpoint_path / "trainer_state.pt",
+            map_location="cpu",
+            weights_only=True
+        )
+
+        self.optimizer.load_state_dict(checkpoint["optimizer"])
+        self.start_epoch = checkpoint["epoch"]

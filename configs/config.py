@@ -9,6 +9,10 @@ class Config:
         self.num_iterations = 100
         self.batch_size = 32
 
+        self.save_every = 50
+        self.checkpoint_dir = "/content/drive/MyDrive/pokerLLM/checkpoints"
+        self.run_name = None
+
     def make_prompt(self):
         prompt_template = """
         You are playing a fixed-limit Texas Hold'em.
