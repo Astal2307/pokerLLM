@@ -43,7 +43,7 @@ class Runner:
             "total_losses": 0,
             "total_draws": 0,
             "total_payoff": 0,
-            "mean_payoff": 0,
+            "mean_payoff": 0,   
         } for agent in self.agents}
 
         history = []

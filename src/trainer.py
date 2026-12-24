@@ -5,6 +5,7 @@ from math import ceil
 import time
 import trackio
 from pathlib import Path
+import numpy as np
 
 
 class Trainer:
@@ -171,10 +172,15 @@ class Trainer:
         return ref_kl, step_kl
 
     def train(self, num_iterations):
-        test_states = self.collect_trajectories(32)
-        self.test_states = test_states
-        ref_probs = self.evaluate_policy_batch(test_states)
-        old_probs = ref_probs.clone()
+        if self.start_epoch == 0:
+            self.test_states = self.collect_trajectories(
+                self.config.policy_eval_hands
+            )
+            self.ref_probs = self.evaluate_policy_batch(self.test_states)
+            self.old_probs = self.ref_probs.clone()
+            
+            trackio.log(self.evaluate_games(), step=0)
+            trackio.log(self.evaluate_policy_metrics(), step=0)
 
         for epoch in range(self.start_epoch + 1, num_iterations + 1):
             torch.cuda.reset_peak_memory_stats()
@@ -234,7 +240,7 @@ class Trainer:
             print(f"VRAM peak reserved: {torch.cuda.max_memory_reserved() / 1024**3:.2f} GiB")
             print("\n\n")
 
-            trackio.log({
+            metrics = {
                 "train/loss": loss,
                 "train/mean_reward": mean_reward,
                 "train/mean_entropy": mean_entropy,
@@ -244,10 +250,19 @@ class Trainer:
                 "performance/collect_time": collect_time,
                 "performance/train_time": train_time,
                 "performance/train_per_step": train_time / total_steps,
-            }, step=epoch)
+            }
+
+            if epoch % self.config.eval_every == 0:
+                metrics.update(self.evaluate_games())
+
+            if epoch % self.config.policy_eval_every == 0:
+                metrics.update(self.evaluate_policy_metrics())
+
+            trackio.log(metrics, step=epoch)
 
             if epoch % self.config.save_every == 0 or epoch == num_iterations:
                 self.save_checkpoint(epoch)
+            
 
     def save_checkpoint(self, epoch):
         save_dir = (
@@ -266,17 +281,102 @@ class Trainer:
 
         torch.save({
             "test_states": self.test_states,
-            "test_probs": self.evaluate_policy_batch(self.test_states)
+            "ref_probs": self.ref_probs,
+            "old_probs": self.old_probs
         }, save_dir / "test_states_probs.pt")
 
         print(f"Saved checkpoint-{epoch}!")
 
     def load_checkpoint(self, checkpoint_path):
-        checkpoint = torch.load(
+        trainer_state = torch.load(
             checkpoint_path / "trainer_state.pt",
             map_location="cpu",
             weights_only=True
         )
+        test_states = torch.load(
+            checkpoint_path / "test_states_probs.pt",
+            map_location="cpu",
+            weights_only=True
+        )
 
-        self.optimizer.load_state_dict(checkpoint["optimizer"])
-        self.start_epoch = checkpoint["epoch"]
+        self.optimizer.load_state_dict(trainer_state["optimizer"])
+        self.start_epoch = trainer_state["epoch"]
+
+        self.test_states = test_states["test_states"]
+        self.ref_probs = test_states["ref_probs"].to(self.agent.model.device)
+        self.old_probs = test_states["old_probs"].to(self.agent.model.device)
+
+    @torch.no_grad()
+    def evaluate_games(self):
+        was_training = self.agent.model.training
+        self.agent.model.eval()
+        state = np.random.get_state()
+        try:
+            eval_runner = Runner([self.agent, self.opponent], seed=self.config.eval_seed)
+
+            with torch.random.fork_rng():
+                torch.manual_seed(self.config.eval_seed)
+            
+                results, history = eval_runner.run(self.config.eval_hands)
+                agent_results = results[self.agent.name]
+                
+                total_wins = agent_results["total_wins"]
+                total_losses = agent_results["total_losses"]
+                total_draws = agent_results["total_draws"]
+                total_payoff = agent_results["total_payoff"]
+                mean_payoff = agent_results["mean_payoff"]
+
+                bb100 = mean_payoff * 100
+                win_rate = total_wins / self.config.eval_hands
+
+                payoffs = np.array([h["payoffs"][self.player_id] for h in history])
+
+                wins = payoffs[payoffs > 0]
+                losses = payoffs[payoffs < 0]
+
+                mean_win = wins.mean().item() if wins.size else 0.0
+                mean_loss = losses.mean().item() if losses.size else 0.0
+        finally:
+            np.random.set_state(state)
+            self.agent.model.train(was_training)
+        
+        return {
+            "eval/bb100": bb100,
+            "eval/win_rate": win_rate,
+            "eval/mean_win": mean_win,
+            "eval/mean_loss": mean_loss,
+            "eval/total_payoff": total_payoff
+        }
+
+    @torch.no_grad()
+    def evaluate_policy_metrics(self):
+        new_probs = self.evaluate_policy_batch(self.test_states)
+        ref_kl, step_kl = self.compute_kl(self.ref_probs, self.old_probs, new_probs)
+        
+        ref_kl_mean, step_kl_mean = ref_kl.mean().item(), step_kl.mean().item()
+        ref_kl_max, step_kl_max = ref_kl.max().item(), step_kl.max().item()
+
+        entropy = Categorical(probs=new_probs).entropy().mean().item()
+
+        legal_actions = []
+        for traj in self.test_states:
+            for step in traj["steps"]:
+                legal_actions.append(step["legal_actions"])
+
+        legal_mask = torch.tensor([[int(i in legal) for i in range(self.agent.num_actions)] for legal in legal_actions], device=new_probs.device)
+
+        mean_probs = (new_probs * legal_mask).sum(dim=0) / legal_mask.sum(dim=0)
+
+        self.old_probs = new_probs
+
+        return {
+            "policy/ref_kl_mean": ref_kl_mean,
+            "policy/ref_kl_max": ref_kl_max,
+            "policy/step_kl_mean": step_kl_mean,
+            "policy/step_kl_max": step_kl_max,
+            "policy/entropy": entropy,
+            "policy/call": mean_probs[0].item(),
+            "policy/raise": mean_probs[1].item(),
+            "policy/fold": mean_probs[2].item(),
+            "policy/check": mean_probs[3].item(),
+        }

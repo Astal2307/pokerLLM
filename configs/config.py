@@ -13,6 +13,13 @@ class Config:
         self.checkpoint_dir = "/content/drive/MyDrive/pokerLLM/checkpoints"
         self.run_name = None
 
+        self.eval_every = 50
+        self.eval_hands = 200
+        self.eval_seed = 1337
+
+        self.policy_eval_every = 10
+        self.policy_eval_hands = 100
+
     def make_prompt(self):
         prompt_template = """
         You are playing a fixed-limit Texas Hold'em.
