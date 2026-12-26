@@ -18,7 +18,7 @@ class Config:
         self.eval_seed = 1337
 
         self.policy_eval_every = 10
-        self.policy_eval_hands = 100
+        self.eval_hands_per_situation = 25
 
     def make_prompt(self):
         prompt_template = """

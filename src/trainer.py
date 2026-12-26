@@ -6,6 +6,7 @@ import time
 import trackio
 from pathlib import Path
 import numpy as np
+import rlcard
 
 
 class Trainer:
@@ -51,6 +52,120 @@ class Trainer:
 
         return trajectories
 
+    def build_policy_test_states(self):
+        env = rlcard.make(
+            "limit-holdem",
+            config={"seed": 2027}
+        )
+
+        preflop_sb_states = []
+        while len(preflop_sb_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+        
+            if player_id == self.player_id:
+                preflop_sb_states.append({
+                    "scenario": "preflop_sb",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        preflop_call_states = []
+        while len(preflop_call_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+            
+            if player_id != self.player_id:            
+                state, player_id = env.step("call", raw_action=True)
+                preflop_call_states.append({
+                    "scenario": "preflop_call",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        preflop_raise_states = []
+        while len(preflop_raise_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+        
+            if player_id != self.player_id:    
+                state, player_id = env.step("raise", raw_action=True)
+                preflop_raise_states.append({
+                    "scenario": "preflop_raise",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        flop_states = []
+        while len(flop_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+        
+            if player_id != self.player_id:            
+                state, player_id = env.step("call", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+
+                action = "check" if len(flop_states) < (self.config.eval_hands_per_situation + 1) // 2 else "raise"
+                state, player_id = env.step(action, raw_action=True)
+
+                flop_states.append({
+                    "scenario": "flop",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        turn_states = []
+        while len(turn_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+
+            if player_id != self.player_id:            
+                state, player_id = env.step("call", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+                
+                state, player_id = env.step("check", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+
+                action = "check" if len(turn_states) < (self.config.eval_hands_per_situation + 1) // 2 else "raise"
+                state, player_id = env.step(action, raw_action=True)
+
+                turn_states.append({
+                    "scenario": "turn",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        river_states = []
+        while len(river_states) < self.config.eval_hands_per_situation:
+            state, player_id = env.reset()
+
+            if player_id != self.player_id:            
+                state, player_id = env.step("call", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+                
+                state, player_id = env.step("check", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+
+                state, player_id = env.step("check", raw_action=True)
+                state, player_id = env.step("check", raw_action=True)
+
+                action = "check" if len(river_states) < (self.config.eval_hands_per_situation + 1) // 2 else "raise"
+                state, player_id = env.step(action, raw_action=True)
+
+                river_states.append({
+                    "scenario": "river",
+                    "steps": [{
+                        "prompt": self.agent.build_prompt(state),
+                        "legal_actions": list(state["legal_actions"])
+                    }]
+                })
+
+        return preflop_sb_states + preflop_call_states + preflop_raise_states + flop_states + turn_states + river_states
 
     def compute_advantages(self, trajectories):
         rewards = torch.tensor([traj["reward"] for traj in trajectories], device=self.agent.model.device, dtype=torch.float32)
@@ -173,9 +288,8 @@ class Trainer:
 
     def train(self, num_iterations):
         if self.start_epoch == 0:
-            self.test_states = self.collect_trajectories(
-                self.config.policy_eval_hands
-            )
+            self.test_states = self.build_policy_test_states()
+            
             self.ref_probs = self.evaluate_policy_batch(self.test_states)
             self.old_probs = self.ref_probs.clone()
             
